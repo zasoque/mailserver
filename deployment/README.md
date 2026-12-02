@@ -151,6 +151,44 @@ lsof -nP -iTCP:8788 -sTCP:LISTEN
 Both listeners must show `127.0.0.1`, never `*`, `0.0.0.0`, or a LAN address. After a reboot,
 repeat the `launchctl print`, `curl`, and `lsof` checks before relying on the service.
 
+### Repeatable health check and senderauth recovery
+
+Use the repository health check instead of manually interpreting `launchctl` output. It is
+read-only; run it with `sudo` to also validate that the `_postfix` daemon user can read the
+restricted sender-ownership source.
+
+```sh
+sudo deployment/mail-health.sh
+```
+
+If the health check reports that `senderauth` is not running or that
+`/var/log/zasoque-mailadmin` is missing, repair the deployment with the explicit mutation flag:
+
+```sh
+sudo deployment/recover-mail-services.sh --apply
+sudo deployment/mail-health.sh
+```
+
+Recovery rebuilds and restages only senderauth, recreates its required log files, regenerates the
+derived `sender_login` map from the canonical account and alias sources, restarts senderauth, and
+runs `postfix check` before starting Postfix. It does not change mailboxes or virtual aliases.
+
+### Roundcube restoration
+
+The Caddy document root for webmail is `/Users/Shared/roundcube/public_html`. If the complete
+Roundcube installation was removed but the retained release archive is still available at
+`/Users/Shared/roundcubemail-1.7.3-complete.tar.gz`, restore it without replacing an existing
+target:
+
+```sh
+deployment/restore-roundcube.sh --apply
+```
+
+The restoration script refuses to overwrite `/Users/Shared/roundcube`, creates an independent
+SQLite preference/session database, and configures Roundcube to use the local IMAPS listener on
+port 993 and local SMTP submission on port 587. It deliberately leaves any legacy MySQL data
+untouched. Mail itself remains in Dovecot Maildir, not the Roundcube database.
+
 To access the UI remotely, place an authenticated reverse proxy or SSH tunnel in front of the web
 loopback port. Do not change `HOST` to expose the Node server. The production plist sets
 `ORIGIN=https://admin.mail.zasoque.org` for Caddy while leaving `HOST=127.0.0.1`; this is also the
